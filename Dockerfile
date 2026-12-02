@@ -1,7 +1,6 @@
-# Usamos la imagen oficial de PHP con Apache (más sencilla para Render)
 FROM php:8.2-apache
 
-# Instalar dependencias del sistema y extensiones de PHP requeridas por Laravel
+# Instalar dependencias del sistema y extensiones de PHP para Laravel
 RUN apt-get update && apt-get install -y \
     git \
     curl \
@@ -11,37 +10,33 @@ RUN apt-get update && apt-get install -y \
     libpq-dev \
     zip \
     unzip \
-    && docker-php-ext-install pdo_mysql pdo_pgsql mbstring exif pcntl bcmath gd
+    && docker-php-ext-install pdo_mysql pdo_pgsql mbstring exif pcntl bcmath gd \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# Habilitar el módulo rewrite de Apache para las rutas de Laravel
+# Habilitar mod_rewrite de Apache
 RUN a2enmod rewrite
 
 # Instalar Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Establecer directorio de trabajo
+# Directorio de trabajo
 WORKDIR /var/www/html
 
-# Copiar los archivos del proyecto
+# Copiar el proyecto
 COPY . .
 
-# Instalar dependencias de PHP (optimizadas para producción)
+# Instalar dependencias de Composer
 RUN composer install --no-dev --optimize-autoloader
 
-# Configurar Apache para que apunte a la carpeta /public de Laravel
+# Apuntar Apache a la carpeta /public de Laravel
 ENV APACHE_DOCUMENT_ROOT /var/www/html/public
-RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
-RUN sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
+RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
+    && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
 
-# Dar permisos a las carpetas storage y cache
+# Permisos para storage y cache
 RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 
-# Copiar y dar permisos al script de inicio
-COPY start.sh /usr/local/bin/start.sh
-RUN chmod +x /usr/local/bin/start.sh
-
-# Exponer el puerto 80 (Render lo mapeará automáticamente)
 EXPOSE 80
 
-# Ejecutar el script de inicio
-CMD ["/usr/local/bin/start.sh"]
+# Configurar puerto de Render, optimizar Laravel, migrar BD e iniciar Apache
+CMD ["sh", "-c", "PORT=${PORT:-80} && sed -i \"s/80/$PORT/g\" /etc/apache2/sites-available/000-default.conf /etc/apache2/ports.conf && php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan migrate --force && apache2-foreground"]
